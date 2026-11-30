@@ -1,5 +1,8 @@
 # RuiC-2D 使用与二次开发笔记（非上游仓库）
 
+<img src="examples/readme-preview.webp" alt="RuiC-2D 虚拟形象眨眼循环帧" width="100%">
+
+
 本仓库**不是** RuiC-2D 源码仓库，只记录本地使用笔记。
 
 ## 上游
