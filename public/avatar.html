@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>大肥鱼 · 待机视频 + 说话口型</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#151b23; --line:#242c37; --text:#e6edf3; --dim:#8b949e; --accent:#4a9dff;
+    /* rig layer alignment vars */
+    --rig-scale:1.7;
+    --rig-y:-6%;
+    --stage-w:min(88vw,980px);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px}
+  .stage{position:relative;width:var(--stage-w);aspect-ratio:16/9;border-radius:18px;overflow:hidden;
+    border:1px solid var(--line);box-shadow:0 20px 56px rgba(0,0,0,.5);background:#e9e9e9;isolation:isolate}
+  .stage[data-bg="gray"]{background:#e9e9e9}
+  .stage[data-bg="white"]{background:#fff}
+  .stage[data-bg="dark"]{background:#171b21}
+  .layer{position:absolute;inset:0;width:100%;height:100%}
+  /* rig stays below the video layer and always visible; we only fade the video out.
+     A hidden iframe gets its rAF throttled and the mesh never finishes building. */
+  #videoLayer{object-fit:cover;z-index:2;transition:opacity .22s ease}
+  #rigLayer{border:0;background:transparent;z-index:1;
+    width:calc(100% * var(--rig-scale));height:calc(100% * var(--rig-scale));
+    left:50%;top:50%;
+    transform:translate(-50%,-50%) translateY(var(--rig-y))}
+  .stage.talking #videoLayer{opacity:0;pointer-events:none}
+  .badge{position:absolute;left:12px;top:12px;font-size:11.5px;letter-spacing:.06em;
+    background:#0b1220cc;color:#cfe0ff;padding:4px 9px;border-radius:999px;backdrop-filter:blur(4px)}
+  .panel{width:var(--stage-w);display:flex;flex-direction:column;gap:10px;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  textarea{flex:1;min-width:260px;height:56px;resize:vertical;background:#0f141b;border:1px solid var(--line);
+    border-radius:10px;color:var(--text);padding:9px 11px;font:13.5px/1.5 inherit;outline:none}
+  textarea:focus{border-color:var(--accent)}
+  button{appearance:none;border:1px solid var(--line);background:#1d232c;color:var(--text);
+    padding:8px 13px;border-radius:9px;font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap}
+  button:hover{border-color:#3a4553;background:#232a34}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06121f;font-weight:600}
+  button.on{background:#1b3a5e;border-color:#2b5c92;color:#cfe6ff}
+  label{display:flex;align-items:center;gap:7px;color:var(--dim);font-size:12.5px}
+  input[type=range]{width:110px;accent-color:var(--accent)}
+  .sep{width:1px;height:20px;background:var(--line)}
+  .hint{color:var(--dim);font-size:12px;line-height:1.7}
+  .hint b{color:#b9c6d6;font-weight:600}
+  .grp{display:flex;gap:6px;align-items:center}
+</style>
+</head>
+<body>
+  <div class="stage" id="stage" data-bg="gray">
+    <video id="videoLayer" class="layer" autoplay muted loop playsinline preload="auto">
+      <source src="/media/avatar_loop.webm" type="video/webm">
+      <source src="/media/avatar_loop.mp4" type="video/mp4">
+    </video>
+    <iframe id="rigLayer" class="layer" src="/player.html?project=avatar-7d35df5f&bg=transparent" title="rig"></iframe>
+    <div class="badge" id="badge">载入中 · 请稍候</div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <textarea id="text" placeholder="输入要说的话（中文），点「说话」——口型由骨骼驱动，待机自动回到视频">你好，我是大肥鱼。今天也要开心呀。</textarea>
+      <button id="speak" class="primary">说话</button>
+      <button id="stop">停</button>
+    </div>
+    <div class="row">
+      <div class="grp">
+        <label>背景</label>
+        <button data-bg="gray" class="on">灰</button>
+        <button data-bg="white">白</button>
+        <button data-bg="dark">暗</button>
+      </div>
+      <div class="sep"></div>
+      <button id="voice" class="on">语音播报</button>
+      <label>口型 <input id="amp" type="range" min="20" max="100" value="72"></label>
+      <div class="sep"></div>
+      <button id="peek">看 rig 层</button>
+    </div>
+    <div class="hint">
+      待机用 Flow 成片（<b>7.25s 无缝循环</b>，眨眼 2 次）；说话瞬间切到 rig 层，口型 <b>开合 3~6Hz</b> 随机 + 呼吸起伏 + 偶尔眨眼，说完 0.3s 后淡回视频。首次打开需 <b>等 10 秒左右</b>把骨骼形象建出来，就绪前按「说话」会提示「形象载入中」。
+    </div>
+  </div>
+
+<script>
+const stage = document.getElementById('stage');
+const videoLayer = document.getElementById('videoLayer');
+const rig = document.getElementById('rigLayer');
+const badge = document.getElementById('badge');
+const textEl = document.getElementById('text');
+const ampEl = document.getElementById('amp');
+const voiceBtn = document.getElementById('voice');
+const ch = new BroadcastChannel('youxing-live');
+const ID = 'avatar-7d35df5f';
+
+let rigReady = false;
+/* wait until the mesh is actually built (iframe load fires much earlier than readiness) */
+const readyTimer = setInterval(() => {
+  try {
+    const w = rig.contentWindow;
+    if (w && w.__player && w.__player.avatar) {
+      rigReady = true; clearInterval(readyTimer);
+      if (!stage.classList.contains('talking')) badge.textContent = '待机 · 视频';
+    }
+  } catch (e) { /* not ready yet */ }
+}, 250);
+
+/* ---- background switch ---- */
+document.querySelectorAll('[data-bg]').forEach(b => b.onclick = () => {
+  stage.dataset.bg = b.dataset.bg;
+  document.querySelectorAll('[data-bg]').forEach(x => x.classList.toggle('on', x === b));
+});
+
+/* ---- push frames to rig ---- */
+let rafId = null, t0 = 0, seed = Math.random() * 99;
+function sendFrame(p) {
+  ch.postMessage({ type: 'frame', id: ID, params: p });
+}
+function talkFrames() {
+  if (!rafId) t0 = performance.now();
+  const t = (performance.now() - t0) / 1000;
+  const amp = Number(ampEl.value) / 100;
+  // mouth: 3.2Hz base plus 1.7/5.3Hz layers for irregular opening
+  const m = (Math.sin(t * 2 * Math.PI * 3.2 + seed) * 0.55
+           + Math.sin(t * 2 * Math.PI * 1.7 + seed * 1.7) * 0.30
+           + Math.sin(t * 2 * Math.PI * 5.3 + seed * 2.3) * 0.15);
+  const mouthOpen = Math.max(0, m) * amp;
+  const mouthForm = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 1.1 + seed);
+  // blink occasionally while talking
+  const cyc = (t % 3.7);
+  const blink = cyc < 0.16 ? 1 - Math.sin(cyc / 0.16 * Math.PI) : 1;
+  sendFrame({
+    angleX: Math.sin(t * 0.8) * 3, angleY: 0, angleZ: Math.sin(t * 0.6) * 2,
+    bodyAngleZ: 0, breath: (Math.sin(t * 1.4) + 1) * 0.42,
+    eyeLOpen: blink, eyeROpen: blink, mouthOpen, mouthForm: mouthForm * 0.7,
+    gazeX: 0, gazeY: 0
+  });
+  rafId = requestAnimationFrame(talkFrames);
+}
+function stopFrames() { if (rafId) cancelAnimationFrame(rafId); rafId = null; }
+
+/* ---- speech ---- */
+let utter = null, fallbackTimer = null;
+function toRig() {
+  stage.classList.add('talking');
+  badge.textContent = '说话 · rig 层';
+}
+function toVideo() {
+  stopFrames();
+  // close the mouth before fading out
+  sendFrame({ angleX: 0, angleY: 0, angleZ: 0, bodyAngleZ: 0, breath: 0.4,
+              eyeLOpen: 1, eyeROpen: 1, mouthOpen: 0, mouthForm: 0, gazeX: 0, gazeY: 0 });
+  setTimeout(() => {
+    stage.classList.remove('talking');
+    badge.textContent = '待机 · 视频';
+  }, 300);
+}
+function speak() {
+  const txt = (textEl.value || '').trim();
+  if (!txt) { textEl.focus(); return; }
+  if (!rigReady) { badge.textContent = '形象载入中…'; return; }
+  toRig();
+  talkFrames();
+  // estimate duration from text length so the mouth always animates long enough
+  const est = Math.max(1400, txt.length * 190);
+  const started = performance.now();
+  const finish = () => {
+    const left = Math.max(0, est - (performance.now() - started));
+    clearTimeout(fallbackTimer);
+    fallbackTimer = setTimeout(() => { if (stage.classList.contains('talking')) toVideo(); }, left + 120);
+  };
+  const useVoice = voiceBtn.classList.contains('on') && 'speechSynthesis' in window;
+  if (useVoice) {
+    try {
+      speechSynthesis.cancel();
+      utter = new SpeechSynthesisUtterance(txt);
+      utter.lang = 'zh-CN';
+      utter.rate = 1.02;
+      const zh = speechSynthesis.getVoices().find(v => /zh[-_]CN|Chinese|普通话/i.test(v.lang + v.name));
+      if (zh) utter.voice = zh;
+      utter.onend = finish;
+      utter.onerror = finish;
+      speechSynthesis.speak(utter);
+    } catch (e) { /* no TTS available: mouth only */ }
+  }
+  finish();
+}
+document.getElementById('speak').onclick = speak;
+document.getElementById('stop').onclick = () => {
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  clearTimeout(fallbackTimer);
+  toVideo();
+};
+voiceBtn.onclick = () => voiceBtn.classList.toggle('on');
+document.getElementById('peek').onclick = (e) => {
+  const on = stage.classList.toggle('talking');
+  e.target.classList.toggle('on', on);
+  badge.textContent = on ? 'rig 层 · 预览' : '待机 · 视频';
+  if (!on) stopFrames();
+};
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+</script>
+</body>
+</html>
